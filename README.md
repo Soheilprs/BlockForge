@@ -1,13 +1,33 @@
-# ChainWatch
+# BlockForge
 
-A Rust-based blockchain infrastructure project, developed incrementally to explore systems programming, event indexing, networking, and distributed systems.
+A Rust-based blockchain infrastructure project developed
+incrementally to explore systems programming, software
+architecture, networking, and distributed systems.
 
 ## Current functionality
 
-- Configured network label
-- Historical block scan start calculation
-- Safe handling of unsigned subtraction
-- Unit tests for scanning range calculations
+- Confirmation-aware block scanning
+- Configurable lookback and confirmation depth
+- Safe block-height arithmetic
+- Handling of insufficient confirmation depth
+- Validated BlockRange domain model
+- Encapsulated domain invariants
+- Type-safe Ethereum and Sepolia network representation
+- Structured scanning configuration
+- Unit tests for scanning, validation, and network parsing
+
+## Architecture
+
+BlockForge currently consists of the following components:
+
+- Network: supported network representation
+- ScanConfig: scanning configuration
+- BlockRange: validated block range
+- Scanner functions: block-range calculations
+- Application entry point: application coordination
+
+The application currently uses sample block heights and
+does not connect to a live blockchain RPC provider.
 
 ## Development
 
@@ -18,12 +38,21 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 ```
 
+## Release build
+
+```bash
+cargo build --release
+```
+
 ## Roadmap
 
-- Rust fundamentals and ownership
-- Structured blockchain data models
+- Rust fundamentals and domain modeling
+- Software architecture and design patterns
+- Structured error handling
+- Concurrent block processing
 - Async Rust and Tokio
-- RPC integration and block ingestion
-- Event decoding and persistence
-- Reliability, concurrency, and observability
-- Distributed systems extensions
+- Blockchain RPC integration
+- Persistent storage
+- RPC failover and reorganization handling
+- Observability and performance engineering
+- Production reliability
