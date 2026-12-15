@@ -7,24 +7,26 @@ architecture, networking, and distributed systems.
 ## Current functionality
 
 - Confirmation-aware block scanning
-- Configurable lookback and confirmation depth
+- Default lookback and confirmation-depth configuration
 - Safe block-height arithmetic
 - Handling of insufficient confirmation depth
 - Validated BlockRange domain model
 - Encapsulated domain invariants
 - Type-safe Ethereum and Sepolia network representation
+- Network parsing and string representation
 - Structured scanning configuration
-- Unit tests for scanning, validation, and network parsing
+- Overflow-safe inclusive block counting
+- Unit tests for scanning, configuration, and validation
 
 ## Architecture
 
 BlockForge currently consists of the following components:
 
-- Network: supported network representation
-- ScanConfig: scanning configuration
-- BlockRange: validated block range
-- Scanner functions: block-range calculations
-- Application entry point: application coordination
+- Network: supported network representation and parsing
+- ScanConfig: scanning configuration and defaults
+- BlockRange: validated block range and range operations
+- Scanner functions: independent block-range calculations
+- Application entry point: coordination and presentation
 
 The application currently uses sample block heights and
 does not connect to a live blockchain RPC provider.

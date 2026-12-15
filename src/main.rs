@@ -24,6 +24,10 @@ mod block_range {
         pub fn end(&self) -> u64 {
             self.end
         }
+
+        pub fn block_count(&self) -> u128 {
+            u128::from(self.end) - u128::from(self.start) + 1
+        }
     }
 }
 
@@ -35,27 +39,37 @@ enum Network {
     Sepolia,
 }
 
+impl Network {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "ethereum" => Some(Self::Ethereum),
+            "sepolia" => Some(Self::Sepolia),
+            _ => None,
+        }
+    }
+
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::Ethereum => "ethereum",
+            Self::Sepolia => "sepolia",
+        }
+    }
+}
+
 struct ScanConfig {
     network: Network,
     lookback: u64,
     confirmations: u64,
 }
 
-fn parse_network(name: &str) -> Option<Network> {
-    match name {
-        "ethereum" => Some(Network::Ethereum),
-        "sepolia" => Some(Network::Sepolia),
-        _ => None,
+impl ScanConfig {
+    fn with_defaults(network: Network) -> Self {
+        Self {
+            network,
+            lookback: DEFAULT_LOOKBACK,
+            confirmations: DEFAULT_CONFIRMATIONS,
+        }
     }
-}
-
-fn print_network(network: &Network) {
-    let name = match network {
-        Network::Ethereum => "ethereum",
-        Network::Sepolia => "sepolia",
-    };
-
-    println!("network: {name}")
 }
 
 fn scan_start_block(end_block: u64, lookback: u64) -> u64 {
@@ -71,7 +85,7 @@ fn scan_range(latest_block: u64, lookback: u64, confirmations: u64) -> Option<Bl
 }
 
 fn main() {
-    let network = match parse_network("ethereum") {
+    let network = match Network::parse("ethereum") {
         Some(network) => network,
         None => {
             eprintln!("Unsupported network");
@@ -79,18 +93,12 @@ fn main() {
         }
     };
 
-    let config = ScanConfig {
-        network,
-        lookback: DEFAULT_LOOKBACK,
-        confirmations: DEFAULT_CONFIRMATIONS,
-    };
+    let config = ScanConfig::with_defaults(network);
 
     let latest_block: u64 = 21_000_000;
 
     println!("BlockForge starting");
-
-    print_network(&config.network);
-
+    println!("network: {}", config.network.as_str());
     println!("sample latest block: {latest_block}");
     println!("lookback: {}", config.lookback);
     println!("confirmation depth: {}", config.confirmations);
@@ -99,6 +107,7 @@ fn main() {
         Some(range) => {
             println!("scan start block: {}", range.start());
             println!("scan end block: {}", range.end());
+            println!("blocks to scan: {}", range.block_count());
         }
         None => {
             println!("No eligible blocks to scan");
@@ -108,7 +117,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{BlockRange, Network, parse_network, scan_range, scan_start_block};
+    use super::{BlockRange, Network, ScanConfig, scan_range, scan_start_block};
 
     #[test]
     fn calculates_scan_start_block() {
@@ -208,18 +217,56 @@ mod tests {
 
     #[test]
     fn parses_ethereum_network() {
-        assert_eq!(parse_network("ethereum"), Some(Network::Ethereum));
+        assert_eq!(Network::parse("ethereum"), Some(Network::Ethereum));
     }
 
     #[test]
     fn parses_sepolia_network() {
-        assert_eq!(parse_network("sepolia"), Some(Network::Sepolia));
+        assert_eq!(Network::parse("sepolia"), Some(Network::Sepolia));
     }
 
     #[test]
     fn rejects_unsupported_network() {
-        assert_eq!(parse_network("unknown"), None);
-        assert_eq!(parse_network(""), None);
-        assert_eq!(parse_network("Ethereum"), None);
+        assert_eq!(Network::parse("unknown"), None);
+        assert_eq!(Network::parse(""), None);
+        assert_eq!(Network::parse("Ethereum"), None);
+    }
+
+    // New tests from Lesson 6
+
+    #[test]
+    fn counts_blocks_in_inclusive_range() {
+        let range = BlockRange::new(100, 104).expect("Range should be valid");
+
+        assert_eq!(range.block_count(), 5);
+    }
+
+    #[test]
+    fn counts_single_block_range() {
+        let range = BlockRange::new(100, 100).expect("Range should be valid");
+
+        assert_eq!(range.block_count(), 1);
+    }
+
+    #[test]
+    fn counts_maximum_range_without_overflow() {
+        let range = BlockRange::new(0, u64::MAX).expect("Range should be valid");
+
+        assert_eq!(range.block_count(), 18_446_744_073_709_551_616_u128);
+    }
+
+    #[test]
+    fn returns_network_names() {
+        assert_eq!(Network::Ethereum.as_str(), "ethereum");
+        assert_eq!(Network::Sepolia.as_str(), "sepolia");
+    }
+
+    #[test]
+    fn creates_default_scan_config() {
+        let config = ScanConfig::with_defaults(Network::Ethereum);
+
+        assert_eq!(config.network, Network::Ethereum);
+        assert_eq!(config.lookback, 100);
+        assert_eq!(config.confirmations, 12);
     }
 }
