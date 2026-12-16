@@ -1,7 +1,33 @@
+use std::fmt;
+use std::process::ExitCode;
+
 const DEFAULT_LOOKBACK: u64 = 100;
 const DEFAULT_CONFIRMATIONS: u64 = 12;
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum BlockForgeError {
+    UnsupportedNetwork { name: String },
+    InvalidBlockRange { start: u64, end: u64 },
+}
+
+impl fmt::Display for BlockForgeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsupportedNetwork { name } => {
+                write!(f, "unsupported network: {name:?}")
+            }
+            Self::InvalidBlockRange { start, end } => {
+                write!(f, "invalid block range: start {start} exceeds end {end}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for BlockForgeError {}
+
 mod block_range {
+    use super::BlockForgeError;
+
     #[derive(Debug, PartialEq, Eq)]
     pub struct BlockRange {
         start: u64,
@@ -9,12 +35,12 @@ mod block_range {
     }
 
     impl BlockRange {
-        pub fn new(start: u64, end: u64) -> Option<Self> {
+        pub fn new(start: u64, end: u64) -> Result<Self, BlockForgeError> {
             if start > end {
-                return None;
+                return Err(BlockForgeError::InvalidBlockRange { start, end });
             }
 
-            Some(Self { start, end })
+            Ok(Self { start, end })
         }
 
         pub fn start(&self) -> u64 {
@@ -40,11 +66,13 @@ enum Network {
 }
 
 impl Network {
-    fn parse(name: &str) -> Option<Self> {
+    fn parse(name: &str) -> Result<Self, BlockForgeError> {
         match name {
-            "ethereum" => Some(Self::Ethereum),
-            "sepolia" => Some(Self::Sepolia),
-            _ => None,
+            "ethereum" => Ok(Self::Ethereum),
+            "sepolia" => Ok(Self::Sepolia),
+            _ => Err(BlockForgeError::UnsupportedNetwork {
+                name: String::from(name),
+            }),
         }
     }
 
@@ -76,26 +104,26 @@ fn scan_start_block(end_block: u64, lookback: u64) -> u64 {
     end_block.saturating_sub(lookback)
 }
 
-fn scan_range(latest_block: u64, lookback: u64, confirmations: u64) -> Option<BlockRange> {
-    let end_block = latest_block.checked_sub(confirmations)?;
+fn scan_range(
+    latest_block: u64,
+    lookback: u64,
+    confirmations: u64,
+) -> Result<Option<BlockRange>, BlockForgeError> {
+    let Some(end_block) = latest_block.checked_sub(confirmations) else {
+        return Ok(None);
+    };
 
     let start_block = scan_start_block(end_block, lookback);
 
-    BlockRange::new(start_block, end_block)
+    let range = BlockRange::new(start_block, end_block)?;
+
+    Ok(Some(range))
 }
 
-fn main() {
-    let network = match Network::parse("ethereum") {
-        Some(network) => network,
-        None => {
-            eprintln!("Unsupported network");
-            return;
-        }
-    };
+fn run(network_name: &str, latest_block: u64) -> Result<(), BlockForgeError> {
+    let network = Network::parse(network_name)?;
 
     let config = ScanConfig::with_defaults(network);
-
-    let latest_block: u64 = 21_000_000;
 
     println!("BlockForge starting");
     println!("network: {}", config.network.as_str());
@@ -103,7 +131,7 @@ fn main() {
     println!("lookback: {}", config.lookback);
     println!("confirmation depth: {}", config.confirmations);
 
-    match scan_range(latest_block, config.lookback, config.confirmations) {
+    match scan_range(latest_block, config.lookback, config.confirmations)? {
         Some(range) => {
             println!("scan start block: {}", range.start());
             println!("scan end block: {}", range.end());
@@ -113,11 +141,25 @@ fn main() {
             println!("No eligible blocks to scan");
         }
     }
+
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run("ethereum", 21_000_000) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("BlockForge error: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BlockRange, Network, ScanConfig, scan_range, scan_start_block};
+    use super::{
+        BlockForgeError, BlockRange, Network, ScanConfig, run, scan_range, scan_start_block,
+    };
 
     #[test]
     fn calculates_scan_start_block() {
@@ -146,14 +188,14 @@ mod tests {
 
         let expected = BlockRange::new(68, 88).expect("Expected range must be valid");
 
-        assert_eq!(result, Some(expected));
+        assert_eq!(result, Ok(Some(expected)));
     }
 
     #[test]
     fn rejects_insufficient_confirmations() {
         let result = scan_range(5, 100, 12);
 
-        assert_eq!(result, None);
+        assert_eq!(result, Ok(None));
     }
 
     #[test]
@@ -162,7 +204,7 @@ mod tests {
 
         let expected = BlockRange::new(0, 3).expect("Expected range must be valid");
 
-        assert_eq!(result, Some(expected));
+        assert_eq!(result, Ok(Some(expected)));
     }
 
     #[test]
@@ -171,7 +213,7 @@ mod tests {
 
         let expected = BlockRange::new(80, 100).expect("Expected range must be valid");
 
-        assert_eq!(result, Some(expected));
+        assert_eq!(result, Ok(Some(expected)));
     }
 
     #[test]
@@ -180,7 +222,7 @@ mod tests {
 
         let expected = BlockRange::new(88, 88).expect("Expected range must be valid");
 
-        assert_eq!(result, Some(expected));
+        assert_eq!(result, Ok(Some(expected)));
     }
 
     #[test]
@@ -189,7 +231,7 @@ mod tests {
 
         let expected = BlockRange::new(0, 0).expect("Expected range must be valid");
 
-        assert_eq!(result, Some(expected));
+        assert_eq!(result, Ok(Some(expected)));
     }
 
     #[test]
@@ -204,7 +246,13 @@ mod tests {
     fn rejects_reversed_block_range() {
         let range = BlockRange::new(200, 100);
 
-        assert_eq!(range, None);
+        assert_eq!(
+            range,
+            Err(BlockForgeError::InvalidBlockRange {
+                start: 200,
+                end: 100,
+            })
+        );
     }
 
     #[test]
@@ -217,22 +265,37 @@ mod tests {
 
     #[test]
     fn parses_ethereum_network() {
-        assert_eq!(Network::parse("ethereum"), Some(Network::Ethereum));
+        assert_eq!(Network::parse("ethereum"), Ok(Network::Ethereum));
     }
 
     #[test]
     fn parses_sepolia_network() {
-        assert_eq!(Network::parse("sepolia"), Some(Network::Sepolia));
+        assert_eq!(Network::parse("sepolia"), Ok(Network::Sepolia));
     }
 
     #[test]
     fn rejects_unsupported_network() {
-        assert_eq!(Network::parse("unknown"), None);
-        assert_eq!(Network::parse(""), None);
-        assert_eq!(Network::parse("Ethereum"), None);
-    }
+        assert_eq!(
+            Network::parse("unknown"),
+            Err(BlockForgeError::UnsupportedNetwork {
+                name: String::from("unknown"),
+            })
+        );
 
-    // New tests from Lesson 6
+        assert_eq!(
+            Network::parse(""),
+            Err(BlockForgeError::UnsupportedNetwork {
+                name: String::new(),
+            })
+        );
+
+        assert_eq!(
+            Network::parse("Ethereum"),
+            Err(BlockForgeError::UnsupportedNetwork {
+                name: String::from("Ethereum"),
+            })
+        );
+    }
 
     #[test]
     fn counts_blocks_in_inclusive_range() {
@@ -268,5 +331,48 @@ mod tests {
         assert_eq!(config.network, Network::Ethereum);
         assert_eq!(config.lookback, 100);
         assert_eq!(config.confirmations, 12);
+    }
+
+    // New tests from Lesson 7
+
+    #[test]
+    fn formats_unsupported_network_error() {
+        let error = BlockForgeError::UnsupportedNetwork {
+            name: String::from("bitcoin"),
+        };
+
+        assert_eq!(error.to_string(), "unsupported network: \"bitcoin\"");
+    }
+
+    #[test]
+    fn formats_invalid_block_range_error() {
+        let error = BlockForgeError::InvalidBlockRange {
+            start: 200,
+            end: 100,
+        };
+
+        assert_eq!(
+            error.to_string(),
+            "invalid block range: start 200 exceeds end 100"
+        );
+    }
+
+    #[test]
+    fn run_rejects_unsupported_network() {
+        let result = run("bitcoin", 100);
+
+        assert_eq!(
+            result,
+            Err(BlockForgeError::UnsupportedNetwork {
+                name: String::from("bitcoin"),
+            })
+        );
+    }
+
+    #[test]
+    fn run_accepts_no_eligible_blocks() {
+        let result = run("ethereum", 5);
+
+        assert_eq!(result, Ok(()));
     }
 }
